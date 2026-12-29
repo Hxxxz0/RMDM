@@ -1,0 +1,57 @@
+# RMDM v2
+
+This repository has been updated to RMDM v2, the upgraded version of [Physics-Informed Representation Alignment for Sparse Radio-Map Reconstruction](https://arxiv.org/abs/2501.19160) (ACM MM 2025). v1 is no longer supported.
+
+## Results
+
+[RadioMapSeer](https://radiomapseer.github.io/) test set:
+
+| Task | NMSE | RMSE | SSIM | Checkpoint |
+|---|---:|---:|---:|---|
+| Static maps (SRM) | 0.00214 | 0.0085 | 0.9766 | [srm.pt](https://github.com/Hxxxz0/RMDM/releases/download/v2.0/srm.pt) |
+| With cars (DRM) | 0.00266 | 0.0095 | 0.9692 | [drm.pt](https://github.com/Hxxxz0/RMDM/releases/download/v2.0/drm.pt) |
+| Sparse, 1–10% measured | 0.00073 | 0.0053 | 0.9945 | [sparse.pt](https://github.com/Hxxxz0/RMDM/releases/download/v2.0/sparse.pt) |
+
+Predictions are averaged over the 8 rotations and reflections of the map. Maps are shuffled with seed 42 and split 500 / 100 / 100 (train / validation / test), 80 transmitters each. Gain is `max(0, png / 255 - 0.2) / 0.8` and metrics are averaged per field. For the sparse task, each block of a 4×4 grid is sampled at its own random rate between 1% and 10%.
+
+## Usage
+
+Linux, Python 3.10–3.12, [uv](https://docs.astral.sh/uv/), and a CUDA GPU for training.
+
+```bash
+uv sync --locked --python 3.11 --group compile
+source .venv/bin/activate
+phyrmdm prepare --download data/raw --out data/packed   # about 25 GB
+```
+
+```bash
+# predict one map from 256×256 PNGs (add --cars, or --samples and --sample-mask)
+phyrmdm predict --checkpoint srm.pt --buildings buildings.png --tx tx.png --out map.png
+
+# reproduce a row of the table
+phyrmdm evaluate --checkpoint srm.pt --data data/packed --split test --out results/srm
+```
+
+```bash
+# train: static maps first, the other two tasks start from it
+run() { python -m torch.distributed.run --standalone --nproc_per_node "$1" -m phyrmdm.train \
+    --data data/packed --compile "${@:2}"; }
+
+run 3 --task srm    --out runs/srm    --steps 50000 --lr 3e-4
+run 2 --task drm    --out runs/drm    --steps 30000 --lr 2e-4 --init runs/srm/ema.pt
+run 2 --task sparse --out runs/sparse --steps 24000 --lr 2e-4 --init runs/srm/ema.pt
+```
+
+## Citation
+
+```bibtex
+@inproceedings{jia2025physics,
+  title     = {Physics-Informed Representation Alignment for Sparse Radio-Map Reconstruction},
+  author    = {Jia, Haozhe and Chen, Wenshuo and Huang, Zhihui and Wang, Lei and Xiao, Hongru and Jia, Nanqian and Wu, Keming and Lai, Songning and Tian, Bowen and Yue, Yutao},
+  booktitle = {Proceedings of the 33rd ACM International Conference on Multimedia},
+  year      = {2025},
+  doi       = {10.1145/3746027.3758161}
+}
+```
+
+Released under the [Academic Free License 3.0](LICENSE).

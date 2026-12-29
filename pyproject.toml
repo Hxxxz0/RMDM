@@ -1,0 +1,34 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "phyrmdm"
+version = "2.0.0"
+description = "Physics-informed dual U-Net and residual diffusion for radio map reconstruction"
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "torch==2.6.0",
+    "numpy>=1.26",
+    "Pillow>=11",
+]
+
+[project.scripts]
+phyrmdm = "phyrmdm.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.12", "diffusers==0.35.1", "scikit-image>=0.24"]
+compile = ["triton==3.2.0"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/phyrmdm", "/tests",
+    "/README.md", "/LICENSE", "/uv.lock", "/.gitignore", "/.github/workflows",
+]
