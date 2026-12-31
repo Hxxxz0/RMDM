@@ -1,7 +1,7 @@
 importScripts('ort.wasm.min.js', 'features.js')
 ort.env.wasm.numThreads = 1
 ort.env.wasm.wasmPaths = new URL('.', self.location.href).href
-const session = ort.InferenceSession.create('network.onnx', {
+const session = ort.InferenceSession.create('network.onnx?v=5253ef6', {
   executionProviders: ['wasm'],
 })
 session.catch((error) => postMessage({ error: String(error) }))
