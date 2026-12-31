@@ -10,7 +10,8 @@ from torch import nn
 from .features import CHANNELS
 from .solvers import VPPlan
 
-# Channel widths and blocks per resolution of the first and second U-Net.
+# Channel widths and blocks per resolution of the first and second U-Net, and how many of
+# the deepest levels of the first one use attention (default 2).
 SIZES = {
     "base": {
         "widths": (64, 128, 256, 384, 512),
@@ -23,6 +24,16 @@ SIZES = {
         "depths": (2, 2, 3, 3, 3),
         "second": (48, 96, 192, 256),
         "second_depths": (2, 2, 3, 3),
+    },
+    # regression only (objective none): one network, no second U-Net
+    "mini": {  # 1.0M parameters
+        "widths": (16, 32, 48, 64, 96),
+        "depths": (2, 2, 2, 2, 2),
+        "attention": 0,
+    },
+    "small": {  # 7.9M parameters
+        "widths": (40, 80, 120, 160, 192),
+        "depths": (2, 2, 2, 2, 3),
     },
     "tiny": {
         "widths": (8, 16, 24, 32),
@@ -270,9 +281,11 @@ class DualUNet(nn.Module):
         if objective not in ("diffusion", "flow", "none"):
             raise ValueError("Unknown objective")
         kw = SIZES[size]
+        if objective != "none" and "second" not in kw:
+            raise ValueError(f"Size {size} is for regression only (objective none)")
         self.objective, self.scale = objective, scale
         widths = kw["widths"]
-        attention = (len(widths) - 2, len(widths) - 1)
+        attention = tuple(range(len(widths) - kw.get("attention", 2), len(widths)))
         self.physics = PhysicsNet(CHANNELS, widths, kw["depths"], attention)
         self.generator = (
             DiffusionNet(

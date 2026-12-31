@@ -52,3 +52,49 @@ class Fields:
             source.view(-1, 1, SIDE, SIDE),
             normalize_gain(self.gain[m, t][:, None].float()),
         )
+
+
+class Synthetic:
+    """Additional layouts labelled by a larger model, stored as shards in one directory.
+
+    cells_*.npy (n, 2, H, W), source_*.npy (n, tx) flat pixel indices and
+    gain_*.npy (n, tx, H, W) in the gray coding of the dataset.
+    """
+
+    def __init__(self, data, device):
+        data = Path(data)
+        shards = sorted(p.stem.split("_", 1)[1] for p in data.glob("cells_*.npy"))
+        if not shards:
+            raise FileNotFoundError(f"No shards in {data}")
+
+        def stack(kind):
+            return np.concatenate([np.load(data / f"{kind}_{k}.npy") for k in shards])
+
+        self.cells = torch.from_numpy(stack("cells")).to(device)
+        self.source = torch.from_numpy(stack("source")).to(device)
+        self.gain = torch.from_numpy(stack("gain")).to(device)
+        self.count, self.device = self.source.shape[1], device
+
+    def __len__(self):
+        return self.source.numel()
+
+    batch = Fields.batch
+
+
+class Joined:
+    """Fields of two collections under one running index."""
+
+    def __init__(self, first, second):
+        self.first, self.second, self.device = first, second, first.device
+
+    def __len__(self):
+        return len(self.first) + len(self.second)
+
+    def batch(self, index):
+        near = index < len(self.first)
+        parts = []
+        if near.any():
+            parts.append(self.first.batch(index[near]))
+        if not near.all():
+            parts.append(self.second.batch(index[~near] - len(self.first)))
+        return tuple(torch.cat(tensors) for tensors in zip(*parts))

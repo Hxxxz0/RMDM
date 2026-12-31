@@ -42,6 +42,20 @@ run 2 --task drm    --out runs/drm    --steps 30000 --lr 2e-4 --init runs/srm/em
 run 2 --task sparse --out runs/sparse --steps 24000 --lr 2e-4 --init runs/srm/ema.pt
 ```
 
+## Small models
+
+`mini` (1.0M parameters) and `small` (7.9M) predict a map with one forward pass of a single network. They are trained on the training maps plus extra layouts labelled by the released SRM model (distillation). `phyrmdm synth` builds the layouts from quadrants of training maps only.
+
+```bash
+phyrmdm synth --data data/packed --teacher srm.pt --out data/synth --first 0 --count 1000
+phyrmdm synth --data data/packed --teacher srm.pt --out data/synth --first 1000 --count 1000
+
+# `run` as defined above; use --size mini for the 1.0M model
+run 1 --task srm    --out runs/small        --size small --objective none --synth data/synth --batch 48 --steps 50000 --lr 3e-4
+run 1 --task drm    --out runs/small-drm    --size small --objective none --batch 48 --steps 30000 --lr 2e-4 --init runs/small/ema.pt
+run 1 --task sparse --out runs/small-sparse --size small --objective none --batch 48 --steps 24000 --lr 2e-4 --init runs/small/ema.pt
+```
+
 ## Citation
 
 ```bibtex

@@ -8,6 +8,7 @@ COMMANDS = {
     "train": "train",
     "evaluate": "evaluate",
     "predict": "predict",
+    "synth": "synth",
 }
 
 

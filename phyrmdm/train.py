@@ -23,7 +23,7 @@ from torch.nn.parallel import DistributedDataParallel
 
 from .dataset import REGIONS
 from .features import build_inputs, rotate
-from .fields import Fields
+from .fields import Fields, Joined, Synthetic
 from .infer import reconstruct
 from .metrics import scores, ssim, summarize
 from .model import SIZES, DualUNet
@@ -125,7 +125,7 @@ def resolve_physics(args):
 
 def public_config(config):
     """The configuration stored with released weights, without machine-local paths."""
-    return {k: v for k, v in config.items() if k not in ("data", "out", "init")}
+    return {k: v for k, v in config.items() if k not in ("data", "out", "init", "synth")}
 
 
 def write_rows(path, rows):
@@ -161,6 +161,7 @@ def parser():
     p.add_argument("--ema", type=float, default=0.999)
     p.add_argument("--val-every", type=int, default=2000)
     p.add_argument("--val-tx", type=int, default=8)
+    p.add_argument("--synth", type=Path, help="directory of additional labelled layouts")
     p.add_argument("--final-views", type=int, choices=[1, 8], default=8)
     p.add_argument("--compile", action="store_true", help="compile the networks (needs triton)")
     p.add_argument("--seed", type=int, default=42)
@@ -190,6 +191,10 @@ def main(argv=None):
             f.write(line + "\n")
 
     train = Fields(args.data, args.task, "train", device)
+    if args.synth:
+        if args.task == "drm":
+            raise SystemExit("Additional layouts carry no cars")
+        train = Joined(train, Synthetic(args.synth, device))
     val = Fields(args.data, args.task, "val", device, tx=args.val_tx)
     config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
     model = DualUNet(
