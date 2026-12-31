@@ -341,7 +341,7 @@ function repaint() {
   }
   update()
 }
-const worker = new Worker('worker.js')
+const worker = new Worker('worker.js?v=5253ef6')
 function dispatch() {
   if (busy || failed || !pending) return
   busy = true

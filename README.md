@@ -2,7 +2,7 @@
 
 This repository has been updated to RMDM v2, the upgraded version of [Physics-Informed Representation Alignment for Sparse Radio-Map Reconstruction](https://arxiv.org/abs/2501.19160) (ACM MM 2025). v1 is no longer supported.
 
-[Interactive demo](https://hxxxz0.github.io/RMDM/) · [CPU ONNX download](https://hxxxz0.github.io/RMDM/mini.onnx) · [Export and benchmarks](web/README.md)
+[Interactive demo](https://hxxxz0.github.io/RMDM/) · [CPU ONNX download](https://hxxxz0.github.io/RMDM/mini.onnx?v=5253ef6) · [Export and benchmarks](web/README.md)
 
 ## Results
 
@@ -48,6 +48,17 @@ run 2 --task sparse --out runs/sparse --steps 24000 --lr 2e-4 --init runs/srm/em
 
 `mini` (1.0M parameters) and `small` (7.9M) predict a map with one forward pass of a single network. They are trained on the training maps plus extra layouts labelled by the released SRM model (distillation). `phyrmdm synth` builds the layouts from quadrants of training maps only.
 
+The six regression models were trained at [5253ef6](https://github.com/Hxxxz0/RMDM/tree/5253ef621eedee63bfcffcbc49808d551f6746a3) with seed 42. We froze the final EMA checkpoints before testing. The table uses the same 8,000 test fields and eight views as v2 above. Sparse measurements cover 5.505% of pixels on average. The [browser demo](web/README.md) uses the mini SRM checkpoint with a single view.
+
+| Model | Task | NMSE | RMSE | SSIM | Unobserved NMSE |
+|---|---|---:|---:|---:|---:|
+| mini | SRM | 0.0038139 | 0.0116720 | 0.96159 | — |
+| mini | DRM | 0.0048166 | 0.0131430 | 0.94919 | — |
+| mini | Sparse | 0.0015997 | 0.0078736 | 0.98787 | 0.0016926 |
+| small | SRM | 0.0025520 | 0.0093935 | 0.97214 | — |
+| small | DRM | 0.0032625 | 0.0106359 | 0.96271 | — |
+| small | Sparse | 0.0009445 | 0.0060091 | 0.99230 | 0.0009994 |
+
 ```bash
 phyrmdm synth --data data/packed --teacher srm.pt --out data/synth --first 0 --count 1000
 phyrmdm synth --data data/packed --teacher srm.pt --out data/synth --first 1000 --count 1000
@@ -65,6 +76,8 @@ For the one-million-parameter SRM controls, use the same static training command
 | Regression | mini | none |
 | Single-network flow | mini-flow | flow-single |
 | Residual diffusion | mini-diffusion | diffusion |
+
+In the experimental SRM controls, one-step validation NMSE averaged over three training seeds was 0.0038850 for regression, 0.0039877 for flow and 0.0041989 for diffusion (one view each). Regression without synthetic layouts averaged 0.0041033. These validation runs used the experimental training implementation. The test table uses independent retraining with the repository code.
 
 Remove `--synth data/synth` for the paired regression baseline. The teacher uses v2 SRM weights with the initial prediction clipped only after residual addition when making synthetic labels. The released v2 evaluator retains its original pre-denoising clipping.
 

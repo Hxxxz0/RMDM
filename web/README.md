@@ -1,8 +1,8 @@
 # Radio map studio
 
-[Open the demo](https://hxxxz0.github.io/RMDM/) or [download the standalone CPU model](https://hxxxz0.github.io/RMDM/mini.onnx).
+[Open the demo](https://hxxxz0.github.io/RMDM/) or [download the standalone CPU model](https://hxxxz0.github.io/RMDM/mini.onnx?v=5253ef6).
 
-The demo uses the completed mini SRM regression experiment (1,022,801 parameters, seed 42, final EMA). The weights were trained with the experimental implementation, then loaded and checked in this repository. This preview is separate from the v2 test results. It uses one view. The editor sends no maps to a server.
+The demo and CPU download use the same mini SRM regression weights trained at [5253ef6](https://github.com/Hxxxz0/RMDM/tree/5253ef621eedee63bfcffcbc49808d551f6746a3) (1,022,801 parameters, seed 42, final EMA). The browser runs one view locally. The test table in the repository uses eight views. The editor sends no maps to a server.
 
 ## CPU inference
 
@@ -43,11 +43,12 @@ To serve the exact deployed bundle locally, check out the gh-pages branch in a s
 
 The worker uses single-threaded WebAssembly. It builds the 30 SRM planes locally to avoid large ray tensors on phones. The smaller network.onnx accepts one (1, 30, 256, 256) float32 input named planes. It cannot be substituted for mini.onnx in the CPU example. The heatmap uses a fixed scale. PNG export saves an illustration with overlays. Use the CPU output for numerical work.
 
-## Verification of the preview
+## Verification
 
-The original PyTorch checkpoint gave per-field mean NMSE 0.00387415 on all 8,000 validation fields with one view. ONNX parity was checked separately on one transmitter per validation map (index `37*i % 80` for zero-based map position i). Maximum absolute gain error against CPU PyTorch was 0.00003857. The JavaScript feature implementation matched the same 100 cases within 0.00000012. Desktop and mobile-size Chromium with GPU disabled ran the default scene with maximum absolute gain error 0.00002109. These are conversion checks, not test-set scores or physical handset timing guarantees.
+Single-view PyTorch mean NMSE was 0.00388110 across 8,000 validation fields. We compared CPU ONNX and PyTorch on one transmitter per validation map (index `37*i % 80` for zero-based map position i). The maximum absolute difference in normalized gain was 0.00003328. The browser feature implementation matched the reference within 0.00000012 on these cases. For the default scene, Chromium and WebKitGTK at desktop and mobile viewport sizes agreed with PyTorch within 0.00002364. These checks used desktop hardware.
 
 | File | SHA-256 |
 |---|---|
-| mini.onnx | `2fdfd62389a503d3eb5af1e99665ac09d7f557334d7fbfdd8b99656e7a9517cc` |
-| network.onnx | `b7711441e942476a07967ae0b2c09e0e6965485ed296e372471b94d347a3d44f` |
+| Training EMA | `80513ba1978488f8b5317f2a142350a6e02c39b36f52e368cf71992375249482` |
+| mini.onnx | `634516d30f3737b53895b4f64f4e860cff36b6a14977d725c8a949a0148d3aa2` |
+| network.onnx | `5694e0d58f9767bcd81b5a4b83a9a336046ad3b7550192f7ffd9ca62064423cd` |
