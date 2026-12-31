@@ -19,7 +19,7 @@ def test_small_sizes_have_their_budget():
 
 
 @pytest.mark.parametrize("size", ["mini", "small"])
-def test_small_sizes_are_regression_only(size):
+def test_small_sizes_have_no_second_network(size):
     with pytest.raises(ValueError):
         DualUNet(size, objective="diffusion")
     assert "second" not in SIZES[size]
@@ -112,3 +112,95 @@ def test_gray_levels_invert_the_normalization():
 def test_released_weights_carry_no_synthetic_data_path():
     args = parser().parse_args(["--data", "/a", "--out", "/b", "--synth", "/c", "--size", "mini"])
     assert "synth" not in public_config(vars(args))
+
+
+def test_single_network_flow_trains_and_samples():
+    torch.manual_seed(0)
+    model = DualUNet("mini-flow", objective="flow-single")
+    assert model.generator is None and 0.95e6 < count(model) < 1.1e6
+    with torch.no_grad():
+        model.physics.head[-1].weight.normal_(0, 0.1)
+    x, y = torch.rand(2, CHANNELS, 32, 32), torch.rand(2, 1, 32, 32)
+    t = torch.tensor([10, 999])
+
+    def scene():
+        return model.corrupt((y - 0.15) / 0.2, torch.randn_like(y), t)
+
+    value = model(x, scene, t)[0]
+    value.square().mean().backward()
+    assert model.physics.stem.weight.grad.abs().sum() > 0
+    noise = torch.randn(2, 1, 32, 32)
+    final, first = model.sample(x, noise, steps=1)
+    assert torch.equal(final, first) and 0 <= final.min() and final.max() <= 1
+    longer, same_first = model.sample(x, noise, steps=3)
+    assert torch.equal(same_first, first) and not torch.equal(longer, first)
+
+
+def test_diffusion_size_has_a_second_network_near_the_budget():
+    model = DualUNet("mini-diffusion", objective="diffusion")
+    assert model.generator is not None and 0.95e6 < count(model) < 1.1e6
+
+
+def test_static_export_rays_match_cpu():
+    from phyrmdm.export import bilinear
+    from phyrmdm.features import build_inputs
+
+    torch.manual_seed(42)
+    cells = torch.randint(2, (1, 2, 256, 256)).float()
+    tx = torch.zeros(1, 1, 256, 256)
+    tx[0, 0, 101, 22] = 1
+    ref = build_inputs("srm", cells, tx)
+    actual = build_inputs("srm", cells, tx, sampler=bilinear)
+    torch.testing.assert_close(actual, ref, rtol=0, atol=1e-6)
+
+
+@pytest.mark.parametrize("task", ["srm", "drm", "sparse"])
+def test_unobserved_labels_cannot_change_inputs(task):
+    from phyrmdm.features import build_inputs, consistent_gain
+
+    torch.manual_seed(42)
+    cells = torch.randint(2, (1, 2, 32, 32)).float()
+    tx = torch.zeros(1, 1, 32, 32)
+    tx[0, 0, 21, 3] = 1
+    mask = (torch.rand_like(tx) < 0.05).float() if task == "sparse" else torch.zeros_like(tx)
+    y = torch.rand_like(tx)
+    changed = torch.where(mask.bool(), y, torch.rand_like(y))
+    for op in range(8):
+
+        def planes(label, op=op):
+            return build_inputs(task, cells, tx, op, mask=mask, samples=label * mask)
+
+        assert torch.equal(planes(y), planes(changed))
+    if task == "sparse":
+        corrected = consistent_gain(torch.rand_like(y), mask, y * mask)
+        assert torch.equal(corrected * mask, y * mask)
+
+
+@pytest.mark.parametrize("size, expected", [("mini-diffusion", 0.01), ("tiny", 0.02)])
+def test_residual_clipping_order(size, expected):
+    model = DualUNet(size, objective="diffusion").eval()
+    with torch.no_grad():
+        model.physics.head[-1].bias.fill_(-0.01)
+        model.generator.out[2].bias.fill_(1)
+    pred, first = model.sample(torch.zeros(1, CHANNELS, 32, 32), torch.zeros(1, 1, 32, 32))
+    assert torch.equal(first, torch.zeros_like(first))
+    torch.testing.assert_close(pred, torch.full_like(pred, expected))
+
+
+def test_reconstruction_ignores_samples_outside_the_mask():
+    from phyrmdm.infer import reconstruct
+
+    torch.manual_seed(7)
+    model = DualUNet("mini", objective="none").eval()
+    with torch.no_grad():
+        model.physics.head[-1].weight.normal_(0, 0.03)
+    cells = torch.zeros((1, 2, 32, 32))
+    tx = torch.zeros_like(cells[:, :1])
+    tx[:, :, 5, 8] = 1
+    mask = (torch.rand_like(tx) < 0.05).float()
+    label = torch.rand_like(tx)
+
+    def predict(y):
+        return reconstruct(model, "sparse", cells, tx, mask=mask, samples=y, keys=[0], views=1)[0]
+
+    assert torch.equal(predict(label), predict(label * mask))

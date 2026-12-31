@@ -35,6 +35,19 @@ SIZES = {
         "widths": (40, 80, 120, 160, 192),
         "depths": (2, 2, 2, 2, 3),
     },
+    # about 1M parameters like mini, for the generative objectives
+    "mini-flow": {  # flow-single: one network that also takes the noisy field and the time
+        "widths": (16, 32, 48, 64, 80),
+        "depths": (2, 2, 2, 2, 2),
+        "attention": 0,
+    },
+    "mini-diffusion": {  # diffusion: the physics network and a small second network
+        "widths": (12, 24, 36, 48, 72),
+        "depths": (2, 2, 2, 2, 3),
+        "second": (16, 32, 48, 64),
+        "second_depths": (1, 1, 1, 1),
+        "attention": 0,
+    },
     "tiny": {
         "widths": (8, 16, 24, 32),
         "depths": (1, 1, 1, 1),
@@ -220,6 +233,26 @@ class PhysicsNet(nn.Module):
         return self.head(h), decoded
 
 
+class SingleNet(nn.Module):
+    """One U-Net that draws the whole field from noise, conditioned on the inputs and time."""
+
+    def __init__(self, inputs, widths, depths, attention, time_dim=64):
+        super().__init__()
+        self.time = nn.Sequential(
+            nn.Linear(time_dim // 2, time_dim), nn.SiLU(), nn.Linear(time_dim, time_dim), nn.SiLU()
+        )
+        self.stem = nn.Conv2d(inputs + 1, widths[0], 3, padding=1)
+        self.body = UNet(widths, depths, attention, time_dim)
+        self.head = nn.Sequential(norm(widths[0]), nn.SiLU(), nn.Conv2d(widths[0], 1, 3, padding=1))
+        nn.init.zeros_(self.head[-1].weight)
+        nn.init.zeros_(self.head[-1].bias)
+
+    def forward(self, x, noisy, t):
+        emb = self.time(time_embedding(t.float(), self.time[0].in_features))
+        h = self.body(self.stem(torch.cat((noisy, x), 1)), emb)[0]
+        return self.head(h)
+
+
 class DiffusionNet(nn.Module):
     """Second U-Net at half resolution, conditioned through RF-SA and Anchor gates."""
 
@@ -273,40 +306,58 @@ class DiffusionNet(nn.Module):
         return self.out(h), alignment
 
 
+# The single-network objective generates (field - SINGLE_MEAN) / SINGLE_STD.
+SINGLE_MEAN, SINGLE_STD = 0.15, 0.2
+
+
 class DualUNet(nn.Module):
-    """objective: 'diffusion' (VP, sampled by DDIM or DPM-Solver), 'flow' or 'none'."""
+    """objective: 'diffusion' (VP, sampled by DDIM or DPM-Solver), 'flow', 'none', or
+    'flow-single', where one network replaces the pair and a flow draws the field from noise.
+    """
 
     def __init__(self, size="base", *, objective="diffusion", rfsa=True, anchor=True, scale=0.02):
         super().__init__()
-        if objective not in ("diffusion", "flow", "none"):
+        if objective not in ("diffusion", "flow", "none", "flow-single"):
             raise ValueError("Unknown objective")
         kw = SIZES[size]
-        if objective != "none" and "second" not in kw:
-            raise ValueError(f"Size {size} is for regression only (objective none)")
+        if objective in ("diffusion", "flow") and "second" not in kw:
+            raise ValueError(f"Size {size} has no second network (objectives none, flow-single)")
         self.objective, self.scale = objective, scale
         widths = kw["widths"]
         attention = tuple(range(len(widths) - kw.get("attention", 2), len(widths)))
-        self.physics = PhysicsNet(CHANNELS, widths, kw["depths"], attention)
-        self.generator = (
-            DiffusionNet(
-                CHANNELS, widths, kw["second"], kw["second_depths"], rfsa=rfsa, anchor=anchor
+        # v2 clips its anchor before denoising. The mini diffusion experiments
+        # conditioned on the raw anchor and clipped only after adding the residual.
+        self.clip_anchor = size != "mini-diffusion"
+        self.single = objective == "flow-single"
+        if self.single:
+            # the only network, kept under this name so that checkpoints agree
+            self.physics = SingleNet(CHANNELS, widths, kw["depths"], attention)
+            self.generator = None
+        else:
+            self.physics = PhysicsNet(CHANNELS, widths, kw["depths"], attention)
+            self.generator = (
+                DiffusionNet(
+                    CHANNELS, widths, kw["second"], kw["second_depths"], rfsa=rfsa, anchor=anchor
+                )
+                if objective != "none"
+                else None
             )
-            if objective != "none"
-            else None
-        )
         betas = torch.linspace(1e-4, 0.02, 1000, dtype=torch.float64)
         self.register_buffer("alpha", torch.cumprod(1 - betas, 0).float(), persistent=False)
 
     def corrupt(self, clean, noise, t):
         """Forward process. t is a training index in [0, 999]."""
-        if self.objective == "flow":
+        if self.objective in ("flow", "flow-single"):
             a = (t.float() + 1) / 1000
             return (1 - a[:, None, None, None]) * clean + a[:, None, None, None] * noise
         a = self.alpha[t][:, None, None, None]
         return a.sqrt() * clean + (1 - a).sqrt() * noise
 
     def forward(self, x, state=None, t=None):
-        """Training pass. state is a callable of the detached initial field, or None."""
+        """Training pass. state is a callable of the detached initial field, or None. For
+        'flow-single' it is a callable without argument that returns the noisy field."""
+        if self.single:
+            return SINGLE_MEAN + SINGLE_STD * self.physics(x, state(), t).float(), None, None
         value, features = self.physics(x)
         if self.generator is None or state is None:
             return value, None, None
@@ -315,13 +366,34 @@ class DualUNet(nn.Module):
         clean, alignment = self.generator(state(anchor), t, anchor, x, z)
         return value, clean, alignment
 
+    def sample_single(self, x, noise, steps):
+        def predict(state, index):
+            t = torch.full((len(x),), index, device=x.device)
+            return self.physics(x, state, t).float()
+
+        def field(clean):
+            return (SINGLE_MEAN + SINGLE_STD * clean).clamp(0, 1)
+
+        clean = first = predict(noise, 999)
+        state = noise
+        for i in range(1, steps):  # Euler steps of the flow from noise to the field
+            now, later = 1 - (i - 1) / steps, 1 - i / steps
+            state = state - (now - later) * (state - clean) / now
+            clean = predict(state, round(1000 * later) - 1)
+        return field(clean), field(first)
+
     @torch.no_grad()
     def sample(self, x, noise, *, steps=1, solver="ddim"):
         """Return the sampled field and the first network's estimate, both in [0, 1]."""
+        if self.single:
+            return self.sample_single(x, noise, steps)
         value, features = self.physics(x)
-        value = value.float().clamp(0, 1)
+        value = value.float()
+        initial = value.clamp(0, 1)
         if self.generator is None:
-            return value, value
+            return initial, initial
+        if self.clip_anchor:
+            value = initial
         z = self.generator.condition(features)
 
         def predict(state, t):
@@ -336,4 +408,4 @@ class DualUNet(nn.Module):
                 state = clean if later == 0 else state - (now - later) * (state - clean) / now
         else:
             state = VPPlan(self.alpha, solver, "sample", steps).solve(noise, predict)
-        return (value + self.scale * state).clamp(0, 1), value
+        return (value + self.scale * state).clamp(0, 1), initial

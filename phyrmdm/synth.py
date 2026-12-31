@@ -86,7 +86,12 @@ def main(argv=None):
             cache[m] = quadrant_positions(packed[m - 1])
         return cache[m]
 
-    model = load(args.teacher, device)[0]
+    model, config = load(args.teacher, device)
+    if config["task"] != "srm" or config["objective"] != "diffusion":
+        p.error("Expected the v2 SRM diffusion teacher")
+    # Reproduce the synthetic training labels. This differs from v2 evaluation,
+    # which clips the initial field before residual denoising.
+    model.clip_anchor = False
     if args.compile:
         for part in (model.physics, model.generator):
             if part is not None:

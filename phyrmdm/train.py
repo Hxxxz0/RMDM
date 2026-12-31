@@ -26,7 +26,7 @@ from .features import build_inputs, rotate
 from .fields import Fields, Joined, Synthetic
 from .infer import reconstruct
 from .metrics import scores, ssim, summarize
-from .model import SIZES, DualUNet
+from .model import SINGLE_MEAN, SINGLE_STD, SIZES, DualUNet
 from .muon import Muon
 from .physics import helmholtz, ray
 
@@ -76,7 +76,7 @@ def training_mask(y):
 
 
 def objective(net, model, x, y, args):
-    """Loss of one batch: both networks, the alignment term and the optional physics term."""
+    """Loss of one batch: the network or networks, the alignment term and the optional physics term."""
     value_only = args.objective == "none"
     with torch.autocast(x.device.type, torch.bfloat16, enabled=x.device.type == "cuda"):
         if value_only:
@@ -94,14 +94,25 @@ def objective(net, model, x, y, args):
                 mixed = model.corrupt(clean, noise, t)
                 return torch.where(end[:, None, None, None], noise, mixed)
 
-            value, clean, alignment = net(x, state, t)
-            value = value.float()
-            final = value.detach() + args.scale * clean.float()
-            loss = (
-                field_loss(value, y, args.ssim)
-                + field_loss(final, y, args.ssim)
-                + args.align * alignment.float()
-            )
+            if args.objective == "flow-single":
+
+                def scene():
+                    clean = (y - SINGLE_MEAN) / SINGLE_STD
+                    noise = torch.randn_like(clean)
+                    mixed = model.corrupt(clean, noise, t)
+                    return torch.where(end[:, None, None, None], noise, mixed)
+
+                value = net(x, scene, t)[0].float()
+                loss = field_loss(value, y, args.ssim)
+            else:
+                value, clean, alignment = net(x, state, t)
+                value = value.float()
+                final = value.detach() + args.scale * clean.float()
+                loss = (
+                    field_loss(value, y, args.ssim)
+                    + field_loss(final, y, args.ssim)
+                    + args.align * alignment.float()
+                )
     # The physics term constrains the first network, whose representations
     # condition the second one.
     if args.pinn == "helmholtz":
@@ -142,7 +153,9 @@ def parser():
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--init", type=Path, help="start from the weights of another run")
     p.add_argument("--size", choices=SIZES, default="base")
-    p.add_argument("--objective", choices=["diffusion", "flow", "none"], default="diffusion")
+    p.add_argument(
+        "--objective", choices=["diffusion", "flow", "flow-single", "none"], default="diffusion"
+    )
     p.add_argument("--steps", type=int, default=80000)
     p.add_argument("--batch", type=int, default=16, help="samples per device")
     p.add_argument("--lr", type=float, default=3e-4)
@@ -170,6 +183,14 @@ def parser():
 
 def main(argv=None):
     args = resolve_physics(parser().parse_args(argv))
+    expected = {
+        "mini-flow": "flow-single",
+        "mini-diffusion": "diffusion",
+        "mini": "none",
+        "small": "none",
+    }
+    if args.size in expected and args.objective != expected[args.size]:
+        raise SystemExit(f"Use --objective {expected[args.size]} for --size {args.size}")
     world = int(os.environ.get("WORLD_SIZE", "1"))
     rank = int(os.environ.get("RANK", "0"))
     device = torch.device("cuda", int(os.environ.get("LOCAL_RANK", "0")))
@@ -237,6 +258,8 @@ def main(argv=None):
     last = args.out / "last.pt"
     if last.exists():
         state = torch.load(last, map_location="cpu", weights_only=True)
+        if state["config"] != config:
+            raise ValueError("Cannot resume with changed training arguments. Choose a new --out.")
         model.load_state_dict(state["model"])
         ema.load_state_dict(state["ema"])
         for o, s in zip(optimizers, state["optimizers"]):

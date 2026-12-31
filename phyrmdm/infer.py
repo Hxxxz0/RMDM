@@ -41,6 +41,10 @@ def reconstruct(
 
     Returns the final field and the first network's estimate, both (B, 1, H, W).
     """
+    if task == "sparse":
+        if mask is None or samples is None:
+            raise ValueError("Sparse reconstruction requires a mask and samples")
+        samples = torch.where(mask > 0, samples, 0.0)
     device = cells.device
     total = first = 0
     for op in range(views):

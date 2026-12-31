@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0c1016" />
+    <title>RMDM · Radio map studio</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="icon" href="mark.svg" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          <img src="mark.svg" width="34" height="34" alt="" />RMDM
+        </div>
+        <span class="sub" data-t="lab"></span>
+        <div class="spacer"></div>
+        <button id="language"></button
+        ><a
+          class="repo"
+          href="https://github.com/Hxxxz0/RMDM"
+          target="_blank"
+          rel="noopener"
+          >GitHub <span data-i="external"></span
+        ></a>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="intro">
+        <div>
+          <h1 data-t="title"></h1>
+          <p data-t="lead"></p>
+        </div>
+        <div class="local">
+          <span data-i="cpu"></span><span data-t="cpu"></span>
+        </div>
+      </section>
+      <div class="workspace">
+        <section class="viewer">
+          <div class="frame">
+            <canvas
+              width="768"
+              height="768"
+              id="map"
+              tabindex="0"
+              aria-label="Radio map"
+            ></canvas>
+            <div id="status" role="status" aria-live="polite"></div>
+            <div class="dim">256 × 256</div>
+            <button id="retry" hidden data-t="retry"></button>
+          </div>
+          <div class="scale">
+            <div><span data-t="gain"></span><span>0 → 1</span></div>
+            <div class="gradient"></div>
+            <div class="labels">
+              <span>0</span><span>0.25</span><span>0.50</span><span>0.75</span
+              ><span>1</span>
+            </div>
+          </div>
+        </section>
+        <aside>
+          <div class="block">
+            <div class="heading">
+              <h2 data-t="scene"></h2>
+              <button class="link" id="clear">
+                <span data-i="empty"></span><span data-t="empty"></span>
+              </button>
+            </div>
+            <div id="presets"></div>
+          </div>
+          <div class="block edit">
+            <h2 data-t="edit"></h2>
+            <div class="tools" id="tools"></div>
+            <p class="hint" id="hint"></p>
+            <div class="row">
+              <button id="undo">
+                <span data-i="undo"></span><span data-t="undo"></span></button
+              ><button id="reset">
+                <span data-i="reset"></span><span data-t="reset"></span>
+              </button>
+            </div>
+          </div>
+          <div class="block data">
+            <div class="heading">
+              <h2 data-t="reading"></h2>
+              <span class="speed" id="speed">— ms</span>
+            </div>
+            <div class="reading">
+              <div>
+                <small data-t="tx"></small><output id="coords"></output>
+              </div>
+              <div>
+                <small data-t="probe"></small><output id="value">—</output>
+              </div>
+            </div>
+            <div class="row">
+              <button id="layer" aria-pressed="true">
+                <span data-i="eye"></span><span data-t="layer"></span></button
+              ><button id="download" disabled>
+                <span data-i="save"></span>PNG
+              </button>
+            </div>
+          </div>
+        </aside>
+      </div>
+      <footer>
+        <div>
+          <strong>RMDM mini</strong> <span>·</span> 1.02M <span>·</span> SRM
+          <span>·</span> ONNX Runtime Web
+        </div>
+        <details>
+          <summary data-t="about"></summary>
+          <p data-t="note"></p>
+          <a href="./mini.onnx" download>ONNX · CPU ↗</a> ·
+          <a href="ORT-LICENSE.txt">MIT</a> ·
+          <a href="ThirdPartyNotices.txt">Notices</a>
+        </details>
+      </footer>
+    </main>
+    <script src="studio.js"></script>
+  </body>
+</html>

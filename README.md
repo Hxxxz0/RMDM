@@ -2,6 +2,8 @@
 
 This repository has been updated to RMDM v2, the upgraded version of [Physics-Informed Representation Alignment for Sparse Radio-Map Reconstruction](https://arxiv.org/abs/2501.19160) (ACM MM 2025). v1 is no longer supported.
 
+[Interactive demo](https://hxxxz0.github.io/RMDM/) · [CPU ONNX download](https://hxxxz0.github.io/RMDM/mini.onnx) · [Export and benchmarks](web/README.md)
+
 ## Results
 
 [RadioMapSeer](https://radiomapseer.github.io/) test set:
@@ -55,6 +57,18 @@ run 1 --task srm    --out runs/small        --size small --objective none --synt
 run 1 --task drm    --out runs/small-drm    --size small --objective none --batch 48 --steps 30000 --lr 2e-4 --init runs/small/ema.pt
 run 1 --task sparse --out runs/small-sparse --size small --objective none --batch 48 --steps 24000 --lr 2e-4 --init runs/small/ema.pt
 ```
+
+For the one-million-parameter SRM controls, use the same static training command with the appropriate pair of options below. Give each run its own output directory. Use training seeds 42, 43 and 44, and keep the evaluation seed fixed at 42.
+
+| Model | Size | Objective |
+|---|---|---|
+| Regression | mini | none |
+| Single-network flow | mini-flow | flow-single |
+| Residual diffusion | mini-diffusion | diffusion |
+
+Remove `--synth data/synth` for the paired regression baseline. The teacher uses v2 SRM weights with the initial prediction clipped only after residual addition when making synthetic labels. The released v2 evaluator retains its original pre-denoising clipping.
+
+Run `phyrmdm evaluate --checkpoint runs/small/ema.pt --data data/packed --split val --views 1 --out results/small-val-1` and repeat with 8 views in a separate directory. Each full validation run uses 8,000 fields. The short training checks use 800 by default. Report the mean of per-field NMSE separately from pooled NMSE. For sparse reconstruction, report errors on unobserved pixels alongside full-field metrics. The [paper, Section 4.1](https://arxiv.org/pdf/2501.19160) uses 500 training and 200 test maps. The 500/100/100 protocol here reserves a validation partition, so these results should not be ranked against the paper as a matched experiment.
 
 ## Citation
 

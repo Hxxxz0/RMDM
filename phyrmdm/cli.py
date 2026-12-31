@@ -9,6 +9,8 @@ COMMANDS = {
     "evaluate": "evaluate",
     "predict": "predict",
     "synth": "synth",
+    "export": "export",
+    "benchmark": "benchmark",
 }
 
 

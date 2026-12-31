@@ -23,6 +23,8 @@ def rotate(t, op):
     """One of the eight symmetries of the square, applied to the last two axes."""
     if not 0 <= op < 8:
         raise ValueError("Expected a symmetry index from 0 to 7")
+    if op == 0:
+        return t.contiguous()
     t = torch.rot90(t, op % 4, (-2, -1))
     return (t.flip(-1) if op >= 4 else t).contiguous()
 
@@ -40,10 +42,12 @@ def quadrants(cells):
 
 def rotate_quadrants(q, op):
     """Rotate node-centred planes and move each cell to its new direction."""
+    if q.is_cuda and op == 0:
+        return q
     return rotate(q[:, rotate(LAYOUT, op).flatten().to(q.device)], op)
 
 
-def geometry_features(x):
+def geometry_features(x, *, sampler=None):
     """Range, direction and obstruction along the direct segment, plus local sample averages.
 
     x holds occupancy, the transmitter pixel, the sample mask and the sampled gain.
@@ -57,10 +61,15 @@ def geometry_features(x):
     delta = torch.stack([xx, yy], -1) - xy
     radius = delta.square().sum(-1).sqrt()
     direction = delta / (radius.unsqueeze(-1) + 1)
-    scale = x.new_tensor([2 / (w - 1), 2 / (h - 1)])
+    scale = 2 / (w - 1) if x.is_cuda and w == h else x.new_tensor([2 / (w - 1), 2 / (h - 1)])
     fractions = torch.arange(1, 65, device=x.device).view(1, 64, 1, 1, 1) / 65
     samples = (xy * scale - 1)[:, None] + (delta * scale)[:, None] * fractions
-    occupied = F.grid_sample(x[:, :1], samples.flatten(1, 2), align_corners=True).view(b, 64, h, w)
+    if sampler is None:
+        occupied = F.grid_sample(x[:, :1], samples.flatten(1, 2), align_corners=True).view(
+            b, 64, h, w
+        )
+    else:
+        occupied = sampler(x[:, :1], samples)
     blocked = (occupied > 0.5).float()
     # Where obstacles start and end along the segment; both are zero on a clear path.
     first = (blocked * (1 - fractions[..., 0])).amax(1)
@@ -80,7 +89,7 @@ def geometry_features(x):
     return torch.stack(fields, 1)
 
 
-def build_inputs(task, cells, source, op=0, *, mask=None, samples=None):
+def build_inputs(task, cells, source, op=0, *, mask=None, samples=None, sampler=None):
     """Assemble the 30 input planes of a batch in symmetry op.
 
     cells: building and car rasters (B, 2, H, W). source: transmitter pixel (B, 1, H, W).
@@ -106,7 +115,7 @@ def build_inputs(task, cells, source, op=0, *, mask=None, samples=None):
         source,
         mask,
         samples,
-        geometry_features(geometry),
+        geometry_features(geometry, sampler=sampler),
         onehot,
     )
     return torch.cat(planes, 1)
