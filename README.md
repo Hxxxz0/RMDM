@@ -6,15 +6,14 @@
 </a>
 
 <p align="center">
-  <strong><a href="https://hxxxz0.github.io/RMDM/">Open online demo ↗</a></strong> &nbsp; · &nbsp;
-  <a href="https://hxxxz0.github.io/RMDM/mini.onnx?v=5253ef6">Download CPU model</a> &nbsp; · &nbsp;
-  <a href="#results">Results</a> &nbsp; · &nbsp;
+  <strong><a href="https://hxxxz0.github.io/RMDM/">Online&nbsp;demo&nbsp;↗</a></strong> ·
+  <a href="https://hxxxz0.github.io/RMDM/mini.onnx?v=5253ef6">CPU&nbsp;model&nbsp;↓</a> ·
   <a href="https://arxiv.org/abs/2501.19160">Paper</a>
 </p>
 
-# RMDM v2 · Radio map reconstruction
+# RMDM v2
 
-**Try it on your phone or computer.** The [online demo](https://hxxxz0.github.io/RMDM/) runs entirely on your **CPU** in the browser. No GPU or installation required. Your map stays on your device.
+**Predict a radio map on your phone or computer.** The [online demo](https://hxxxz0.github.io/RMDM/) runs entirely on your **CPU** in the browser. No GPU or installation required. Your map stays on your device.
 
 Drag the transmitter to a street corner. Use **Build** to add a building, then **Probe** the signal behind it. Save the heatmap as a PNG.
 
